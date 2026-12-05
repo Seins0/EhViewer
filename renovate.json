@@ -1,0 +1,144 @@
+{
+  "automerge": true,
+  "extends": [
+    "config:recommended"
+  ],
+  "ignorePaths": [
+    "app/build.gradle.kts"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["native/third-party/CMakeLists.txt"],
+      "matchStrings": [
+        "(?<depName>[\\w-]+)\\s+GIT_REPOSITORY (?<packageName>https://github\\.com/[^\\s]+\\.git)\\s+GIT_TAG (?<currentDigest>[a-f0-9]{40})[ \\t]+#[ \\t]*(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)(?:\\r?\\n|$)"
+      ],
+      "datasourceTemplate": "git-tags",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["native/third-party/CMakeLists.txt"],
+      "matchStrings": [
+        "set\\(LIBARCHIVE_REVISION[ \\t]+(?<currentDigest>[a-f0-9]{40})\\)[ \\t]+#[ \\t]*(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)(?:\\r?\\n|$)"
+      ],
+      "depNameTemplate": "libarchive",
+      "packageNameTemplate": "https://github.com/libarchive/libarchive.git",
+      "datasourceTemplate": "git-tags",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "rust-toolchain.toml"
+      ],
+      "matchStrings": [
+        "channel = \"nightly-(?<currentValue>[^\"]+)\""
+      ],
+      "versioningTemplate": "regex:^(?<major>\\d{4})-(?<minor>\\d{2})-(?<patch>\\d{2})$",
+      "datasourceTemplate": "custom.rust-nightly",
+      "depNameTemplate": "rust-nightly"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "settings.gradle.kts"
+      ],
+      "matchStrings": [
+        "ndkVersion = \"(?<currentValue>[^\"]+)\""
+      ],
+      "depNameTemplate": "NDK",
+      "datasourceTemplate": "custom.ndk"
+    }
+  ],
+  "customDatasources": {
+    "rust-nightly": {
+      "defaultRegistryUrlTemplate": "https://rust-lang.github.io/rustup-components-history/aarch64-linux-android/rust-std",
+      "format": "plain"
+    },
+    "ndk": {
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/android/ndk/releases/latest",
+      "transformTemplates": [
+        "{\"releases\":[{\"version\":$match(body,/ndkVersion \"([^\"]+)\"/).groups[0]}],\"changelogUrl\":html_url}"
+      ]
+    }
+  },
+  "packageRules": [
+    {
+      "description": "Disable updates for SNAPSHOTs",
+      "matchDatasources": [
+        "maven"
+      ],
+      "allowedVersions": "!/SNAPSHOT$/"
+    },
+    {
+      "groupName": "Android build toolchain",
+      "matchDepNames": [
+        "gradle",
+        "com.android.tools.build:gradle",
+        "com.android.application",
+        "com.android.kotlin.multiplatform.library",
+        "com.android.library",
+        "com.android.lint",
+        "com.android.settings",
+        "com.android.test",
+        "com.google.devtools.ksp",
+        "org.jetbrains.kotlin:kotlin-gradle-plugin",
+        "org.jetbrains.kotlin.multiplatform",
+        "org.jetbrains.kotlin.plugin.compose",
+        "org.jetbrains.kotlin.plugin.serialization"
+      ],
+      "allowedVersions": "/^[\\d.]+$/",
+      "automerge": false
+    },
+    {
+      "description": "Review CI tool updates against the workflow and its artifacts",
+      "matchManagers": ["github-actions"],
+      "pinDigests": true,
+      "automerge": false
+    },
+    {
+      "description": "Review Rust package and lockfile updates against all Android ABIs",
+      "matchManagers": ["cargo"],
+      "automerge": false
+    },
+    {
+      "description": "Review native sources and the Android NDK against all Android ABIs",
+      "matchDepNames": ["liblzma", "libarchive", "libwebp", "Corrosion", "nettle", "NDK"],
+      "automerge": false
+    },
+    {
+      "matchDepNames": [
+        "org.jetbrains.kotlinx:kotlinx-datetime"
+      ],
+      "allowedVersions": "!/compat$/"
+    },
+    {
+      "matchDepNames": [
+        "nettle"
+      ],
+      "versioning": "regex:^nettle_(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?(?<prerelease>rc\\d+)?"
+    },
+    {
+      "matchDepNames": [
+        "rust-nightly"
+      ],
+      "automerge": false,
+      // The datasource only checks aarch64-linux-android. Verify each target and host component before merging.
+      // Rustup components history updates at 2:00 UTC
+      // https://github.com/rust-lang/rustup-components-history/blob/7f196546c6b982e937b41f5d782bdbfcf06eb019/.github/workflows/rust.yml#L10
+      "schedule": [
+        "* 4-23 1 */3 *",
+        "* 4-23 15 2-11/3 *"
+      ]
+    }
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": false,
+    "schedule": [
+      "* 0-3 1,15 * *"
+    ]
+  },
+  "rangeStrategy": "replace"
+}

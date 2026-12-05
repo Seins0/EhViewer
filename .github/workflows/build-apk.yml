@@ -1,0 +1,59 @@
+name: Build APK
+
+# Minimal, secret-free build for personal forks. The upstream ci.yml additionally
+# requires the project's release signing key and a diagnostics public key, so it
+# cannot run on a fork. This workflow builds the release variant (R8 plus optimized
+# native libraries) with the automatic debug-signing fallback, and rewrites the
+# application id to match the old fork's CI builds (moe.tarsin.ehviewer.cc) so the
+# APK can be installed over them when the signing certificate also matches.
+# Do not pass -Prelease without the original signing key.
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+      - name: Native host prerequisites
+        run: sudo apt-get update && sudo apt-get install -y autoconf automake pkg-config libarchive-dev libwebp-dev
+      - name: Rust toolchain
+        run: rustup show active-toolchain
+      - name: Android SDK packages
+        run: |
+          sdkmanager=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platforms;android-37" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1" "platform-tools"
+      - name: Ensure gradlew is executable
+        run: chmod +x gradlew
+      - name: Match the old fork application id
+        run: |
+          sed -i 's/applicationId = "moe.tarsin.ehviewer"/applicationId = "moe.tarsin.ehviewer.cc"/' app/build.gradle.kts
+          sed -i 's/android:targetPackage="moe.tarsin.ehviewer"/android:targetPackage="moe.tarsin.ehviewer.cc"/g' app/src/main/res/xml/shortcuts.xml
+      - name: Build release APK
+        run: ./gradlew :app:assembleRelease -PreleaseAbi=universal --console=plain --no-daemon
+      - name: Upload APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ehviewer-release-universal
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
