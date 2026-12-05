@@ -37,11 +37,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y autoconf automake pkg-config libarchive-dev libwebp-dev
       - name: Rust toolchain
         run: rustup show active-toolchain
-      - name: Android SDK packages
-        run: |
-          sdkmanager=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
-          yes | "$sdkmanager" --licenses > /dev/null || true
-          "$sdkmanager" "platforms;android-37" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1" "platform-tools"
+      # Keep SDK provisioning identical to the upstream ci.yml, which never calls
+      # sdkmanager: the runner image plus AGP's automatic download supply the
+      # components pinned in settings.gradle.kts.
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
       - name: Match the old fork application id
