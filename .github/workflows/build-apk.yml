@@ -1,12 +1,15 @@
 name: Build APK
 
-# Minimal, secret-free build for personal forks. The upstream ci.yml additionally
-# requires the project's release signing key and a diagnostics public key, so it
-# cannot run on a fork. This workflow builds the release variant (R8 plus optimized
-# native libraries) with the automatic debug-signing fallback, and rewrites the
-# application id to match the old fork's CI builds (moe.tarsin.ehviewer.cc) so the
-# APK can be installed over them when the signing certificate also matches.
-# Do not pass -Prelease without the original signing key.
+# Build for personal forks. The upstream ci.yml requires the project's original
+# release signing key and a diagnostics public key, so it cannot run on a fork.
+# This workflow builds the release variant (R8 plus optimized native libraries)
+# and rewrites the application id to moe.tarsin.ehviewer.cc so the APK can be
+# installed over the old fork's CI builds.
+#
+# Signing: if the four EHVIEWER_* repository secrets are configured, the APK is
+# signed with your own persistent key. Otherwise the automatic debug-signing
+# fallback is used, which is regenerated per runner and cannot be updated over
+# itself reliably. Do not pass -Prelease without a configured signing key.
 
 on:
   push:
@@ -46,6 +49,22 @@ jobs:
         run: |
           sed -i 's/applicationId = "moe.tarsin.ehviewer"/applicationId = "moe.tarsin.ehviewer.cc"/' app/build.gradle.kts
           sed -i 's/android:targetPackage="moe.tarsin.ehviewer"/android:targetPackage="moe.tarsin.ehviewer.cc"/g' app/src/main/res/xml/shortcuts.xml
+      - name: Restore personal signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.EHVIEWER_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.EHVIEWER_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.EHVIEWER_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.EHVIEWER_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" || -z "$STORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo "::notice::Personal signing secrets are not configured; using the automatic debug key."
+            exit 0
+          fi
+          mkdir -p .private-signing
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > .private-signing/androidkey.jks
+          printf 'storePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > .private-signing/signing.properties
+          echo "::notice::Personal signing key restored."
       - name: Build release APK
         run: ./gradlew :app:assembleRelease -PreleaseAbi=universal --console=plain --no-daemon
       - name: Upload APK
@@ -55,3 +74,6 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Remove signing material
+        if: always()
+        run: rm -rf .private-signing
