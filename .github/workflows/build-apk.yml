@@ -65,6 +65,29 @@ jobs:
           printf 'storePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > .private-signing/signing.properties
           echo "::notice::Personal signing key restored."
+      - name: Verify personal signing key
+        env:
+          STORE_PASSWORD: ${{ secrets.EHVIEWER_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.EHVIEWER_KEY_ALIAS }}
+          EXPECTED_SHA256: E6:F1:A1:9C:E8:0D:0D:A0:CE:87:38:97:23:90:46:B6:B5:43:E1:B2:B5:62:63:0D:2B:36:74:B5:49:DC:11:41
+        run: |
+          if [[ ! -f .private-signing/androidkey.jks ]]; then
+            echo "::notice::No personal signing key; skipping preflight verification."
+            exit 0
+          fi
+          actual=$(keytool -list -v -keystore .private-signing/androidkey.jks \
+            -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null \
+            | grep -m1 'SHA256:' | awk '{print $2}' || true)
+          if [[ -z "$actual" ]]; then
+            echo "::error::Cannot read the signing key. Check EHVIEWER_STORE_PASSWORD / EHVIEWER_KEY_ALIAS: no quotes, no trailing spaces."
+            exit 1
+          fi
+          echo "Signing key SHA256: $actual"
+          if [[ "$actual" != "$EXPECTED_SHA256" ]]; then
+            echo "::error::Signing key fingerprint mismatch. Expected $EXPECTED_SHA256, got $actual."
+            exit 1
+          fi
+          echo "::notice::Signing key verified."
       - name: Build release APK
         run: ./gradlew :app:assembleRelease -PreleaseAbi=universal --console=plain --no-daemon
       - name: Upload APK
